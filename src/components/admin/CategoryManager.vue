@@ -55,7 +55,6 @@
               :key="site.id"
               class="site-preview"
             >
-              <img :src="site.icon" :alt="site.name" @error="handleImageError">
               <span>{{ site.name }}</span>
             </div>
             <div v-if="category.sites.length > 6" class="more-sites">
@@ -247,12 +246,6 @@ const closeModal = () => {
   }
 }
 
-// 处理图片错误
-const handleImageError = (event) => {
-  // 设置默认的 favicon.ico 作为 fallback 图片
-  event.target.src = '/favicon.ico'
-  event.target.onerror = null // 防止无限循环
-}
 </script>
 
 <style scoped>
@@ -452,13 +445,6 @@ const handleImageError = (event) => {
   background: white;
   border-radius: 6px;
   border: 1px solid #e9ecef;
-}
-
-.site-preview img {
-  width: 24px;
-  height: 24px;
-  margin-bottom: 5px;
-  object-fit: contain;
 }
 
 .site-preview span {

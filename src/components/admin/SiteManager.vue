@@ -57,9 +57,6 @@
               ⋮⋮
             </div>
             <div class="site-info">
-              <div class="site-icon">
-                <img :src="getIconDisplayUrl(site.icon)" :alt="site.name" @error="handleImageError">
-              </div>
               <div class="site-details">
                 <h3>{{ site.name }}</h3>
                 <p class="site-description">{{ site.description }}</p>
@@ -153,23 +150,6 @@
             ></textarea>
           </div>
 
-          <div class="form-group">
-            <label>站点图标:</label>
-            <div class="icon-input-group">
-              <input
-                v-model="formData.icon"
-                placeholder="图标URL或使用自动获取"
-                class="form-input"
-              >
-              <button type="button" @click="autoDetectIcon" class="auto-icon-btn">
-                🔍 自动获取
-              </button>
-            </div>
-            <div class="icon-preview" v-if="formData.icon">
-              <img :src="getIconDisplayUrl(formData.icon)" alt="图标预览" @error="iconError = true">
-            </div>
-          </div>
-
           <div class="form-actions">
             <button type="button" @click="closeModal" class="cancel-btn">取消</button>
             <button type="submit" class="submit-btn">
@@ -184,7 +164,6 @@
 
 <script setup>
 import { ref, computed, watch } from 'vue'
-import { useGitHubAPI } from '../../apis/useGitHubAPI.js'
 import draggable from 'vuedraggable'
 
 const props = defineProps({
@@ -202,19 +181,10 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['update', 'save', 'upload-icons'])
-
-// GitHub API
-const { uploadBinaryFile } = useGitHubAPI()
+const emit = defineEmits(['update', 'save'])
 
 // 本地分类数据
 const localCategories = ref([])
-
-// 图标数据缓存 - 用于存储待上传的图标
-const pendingIcons = ref(new Map())
-
-// 图标预览缓存 - 用于在编辑期间显示图标
-const iconPreviews = ref(new Map())
 
 // 筛选
 const selectedCategoryId = ref('')
@@ -222,14 +192,12 @@ const selectedCategoryId = ref('')
 // 弹窗状态
 const showAddModal = ref(false)
 const editingSite = ref(null)
-const iconError = ref(false)
 
 // 表单数据
 const formData = ref({
   name: '',
   url: '',
   description: '',
-  icon: '',
   categoryId: ''
 })
 
@@ -308,19 +276,6 @@ const getCategoryName = (categoryId) => {
   return category ? `${category.icon} ${category.name}` : '未分类'
 }
 
-// 获取图标显示URL - 优先使用预览缓存
-const getIconDisplayUrl = (iconPath) => {
-  if (!iconPath) return ''
-
-  // 如果有预览缓存，使用预览URL
-  if (iconPreviews.value.has(iconPath)) {
-    return iconPreviews.value.get(iconPath)
-  }
-
-  // 否则使用原始路径
-  return iconPath
-}
-
 // 编辑站点
 const editSite = (site) => {
   editingSite.value = site
@@ -329,10 +284,8 @@ const editSite = (site) => {
     name: site.name,
     url: site.url,
     description: site.description,
-    icon: site.icon,
     categoryId: site.categoryId
   }
-  iconError.value = false
 }
 
 // 删除站点
@@ -363,8 +316,7 @@ const updateSitesOrder = (newSites) => {
     id: site.id,
     name: site.name,
     url: site.url,
-    description: site.description,
-    icon: site.icon
+    description: site.description
   }))
 
   syncToParent()
@@ -376,283 +328,6 @@ const onDragEnd = (event) => {
 }
 
 
-
-// 通用图标测试函数
-const testImage = async (imageUrl) => {
-  console.log(`🔍 开始检测图标: ${imageUrl}`)
-
-  // 判断是否为同域名或用户直接输入的本站URL
-  const isSameDomain = imageUrl.startsWith(window.location.origin) ||
-                      imageUrl.startsWith('/') ||
-                      imageUrl.startsWith('./') ||
-                      !imageUrl.startsWith('http')
-
-  // 对于同域名的URL，可以使用fetch进行详细检测
-  if (isSameDomain) {
-    console.log(`📡 同域名资源，使用fetch检测: ${imageUrl}`)
-    try {
-      // 先检查文件大小，避免加载空的或无效的favicon
-      const response = await fetch(imageUrl, { method: 'HEAD' })
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: 无法访问图标`)
-      }
-
-      // 检查Content-Length，如果过小认为可能是空文件或无效图标
-      const contentLength = response.headers.get('content-length')
-      if (contentLength && parseInt(contentLength) < 100) {
-        throw new Error(`文件过小 (${contentLength} bytes)，可能是空的或无效图标`)
-      }
-
-      // 如果没有Content-Length，尝试实际下载并检查大小
-      if (!contentLength) {
-        const fullResponse = await fetch(imageUrl)
-        if (!fullResponse.ok) {
-          throw new Error(`HTTP ${fullResponse.status}: 下载失败`)
-        }
-
-        const arrayBuffer = await fullResponse.arrayBuffer()
-        if (arrayBuffer.byteLength < 100) {
-          throw new Error(`下载文件过小 (${arrayBuffer.byteLength} bytes)，可能是空的或无效图标`)
-        }
-      }
-
-      // 大小检查通过后，验证是否能作为图片正常加载
-      return new Promise((resolve, reject) => {
-        const img = new Image()
-        img.onload = () => {
-          console.log(`✅ 同域名图标检测成功`)
-          resolve(imageUrl)
-        }
-        img.onerror = () => reject(new Error('图标格式无效或无法显示'))
-        img.src = imageUrl
-      })
-    } catch (fetchError) {
-      console.log(`❌ 同域名fetch失败: ${fetchError.message}`)
-      throw fetchError
-    }
-  }
-
-  // 对于跨域URL（包括所有favicon服务），优先使用Image检测避免CORS问题
-  console.log(`📸 跨域资源，使用Image检测: ${imageUrl}`)
-  return new Promise((resolve, reject) => {
-    const img = new Image()
-    img.onload = () => {
-      // 检查图片尺寸，过小可能是错误页面或无效图标
-      if (img.naturalWidth < 1 || img.naturalHeight < 1) {
-        console.log(`❌ 图片尺寸无效: ${img.naturalWidth}x${img.naturalHeight}`)
-        reject(new Error(`图片尺寸无效 (${img.naturalWidth}x${img.naturalHeight})，可能是无效图标`))
-        return
-      }
-      console.log(`✅ 跨域图标检测成功，尺寸: ${img.naturalWidth}x${img.naturalHeight}`)
-      resolve(imageUrl)
-    }
-    img.onerror = () => {
-      console.log(`❌ 图片加载失败: ${imageUrl}`)
-      reject(new Error('无法加载图标或图标不存在'))
-    }
-    // 对于跨域图片，不设置crossOrigin以避免额外的CORS检查
-    img.src = imageUrl
-  })
-}
-
-
-
-// 下载图标并缓存
-const downloadAndCacheIcon = async (iconUrl, domain) => {
-  console.log(`📥 开始下载图标: ${iconUrl}`)
-
-  // 优先尝试fetch直接下载
-  try {
-    const response = await fetch(iconUrl, {
-      mode: 'cors',
-      credentials: 'omit',
-      headers: {
-        'Accept': 'image/*,*/*;q=0.8'
-      }
-    })
-
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`)
-    }
-
-    const arrayBuffer = await response.arrayBuffer()
-
-    if (arrayBuffer.byteLength < 100) {
-      throw new Error(`图标文件过小 (${arrayBuffer.byteLength} bytes)`)
-    }
-
-    // 创建本地文件路径和文件名
-    const fileName = `${domain}.ico`
-    const localPath = `/sitelogo/${fileName}`
-
-    // 创建data URL用于编辑期间的预览
-    const blob = new Blob([arrayBuffer], { type: 'image/x-icon' })
-    const dataUrl = URL.createObjectURL(blob)
-
-    // 将图标数据缓存到内存中，等待后续上传
-    pendingIcons.value.set(domain, {
-      arrayBuffer,
-      fileName,
-      localPath,
-      domain
-    })
-
-    // 缓存预览URL，用于编辑期间显示
-    const oldPreview = iconPreviews.value.get(localPath)
-    if (oldPreview) {
-      URL.revokeObjectURL(oldPreview)
-    }
-    iconPreviews.value.set(localPath, dataUrl)
-
-    console.log(`✅ Fetch下载成功: ${localPath}，文件大小: ${arrayBuffer.byteLength} bytes`)
-    return localPath
-  } catch (fetchError) {
-    console.warn(`⚠️ Fetch下载失败: ${fetchError.message}，尝试Canvas方法`)
-
-    // 如果fetch失败，使用Canvas方法
-    // try {
-    //   return await downloadIconViaCanvas(iconUrl, domain)
-    // } catch (canvasError) {
-    //   console.error(`❌ Canvas下载也失败: ${canvasError.message}`)
-    //   throw new Error(`所有下载方法都失败: Fetch(${fetchError.message}), Canvas(${canvasError.message})`)
-    // }
-  }
-}
-
-// 上传所有待处理的图标到GitHub（串行上传避免冲突）
-const uploadPendingIconsToGitHub = async () => {
-  const icons = Array.from(pendingIcons.value.values())
-  if (icons.length === 0) {
-    console.log('没有待上传的图标')
-    return
-  }
-
-  console.log(`开始串行上传 ${icons.length} 个图标到GitHub...`)
-
-  const uploadResults = []
-
-  // 串行上传，避免并发冲突
-  for (const icon of icons) {
-    try {
-      const githubPath = `public/sitelogo/${icon.fileName}`
-      const message = `chore: 添加站点图标 ${icon.fileName}`
-
-      console.log(`📤 上传图标: ${icon.fileName}`)
-      await uploadBinaryFile(githubPath, icon.arrayBuffer, message)
-      console.log(`✅ 图标已上传到GitHub: ${githubPath}`)
-
-      // 上传成功后从待处理列表中移除
-      pendingIcons.value.delete(icon.domain)
-      uploadResults.push({ success: true, fileName: icon.fileName })
-    } catch (error) {
-      console.error(`❌ 上传图标 ${icon.fileName} 失败:`, error)
-      uploadResults.push({ success: false, fileName: icon.fileName, error: error.message })
-
-      // 如果是SHA冲突，抛出错误停止上传，否则继续上传其他图标
-      if (error.message.includes('but expected')) {
-        throw new Error(`GitHub文件冲突: ${error.message}`)
-      }
-    }
-  }
-
-  // 检查上传结果
-  const successCount = uploadResults.filter(r => r.success).length
-  const failCount = uploadResults.filter(r => !r.success).length
-
-  console.log(`📊 上传结果: 成功 ${successCount}/${icons.length}`)
-
-  if (failCount > 0) {
-    const failedFiles = uploadResults.filter(r => !r.success).map(r => r.fileName)
-    throw new Error(`部分图标上传失败: ${failedFiles.join(', ')}`)
-  }
-
-  console.log('✅ 所有图标上传完成')
-}
-
-// 获取favicon图标
-const tryFallbackServices = async (domain) => {
-  // 首先尝试icon服务
-  // 支持多个favicon服务轮询尝试
-  const iconServiceUrls = [
-    // `https://www.faviconextractor.com/favicon/${domain}`,
-    `https://icon.maodeyu.fun/favicon/${domain}`
-  ]
-
-  for (const iconServiceUrl of iconServiceUrls) {
-    try {
-      console.log(`🔍 尝试图标服务:`, iconServiceUrl)
-
-      // 先测试图标是否可用
-      // await testImage(iconServiceUrl)
-      // console.log(`✅ 图标测试通过: ${iconServiceUrl}`)
-
-      // 下载并缓存到内存（包含降级策略）
-      try {
-        const localPath = await downloadAndCacheIcon(iconServiceUrl, domain)
-        formData.value.icon = localPath
-        iconError.value = false
-        console.log(`✅ 成功下载并缓存图标: ${iconServiceUrl}`)
-        return
-      } catch (error) {
-        console.log(`❌ 图标服务失败:`, iconServiceUrl, error.message)
-      }
-    } catch (error) {
-      console.log(`❌ 图标服务失败:`, iconServiceUrl, error.message)
-      // 继续尝试下一个服务
-    }
-  }
-
-  const fallbackUrl = `https://www.faviconextractor.com/favicon/${domain}`
-
-  // 回退到标准favicon.ico路径
-  // const fallbackUrl = `https://${domain}/favicon.ico`
-
-  try {
-    console.log(`🔍 尝试标准路径:`, fallbackUrl)
-
-    // 先测试图标是否可用
-    await testImage(fallbackUrl)
-    formData.value.icon = fallbackUrl
-    iconError.value = false
-    console.log(`✅ 直接使用标准favicon.ico URL`)
-    return
-    // // 下载并缓存到内存（包含降级策略）
-    // try {
-    //   const localPath = await downloadAndCacheIcon(fallbackUrl, domain)
-    //   formData.value.icon = localPath
-    //   iconError.value = false
-    //   console.log(`✅ 标准路径下载并缓存成功`)
-    //   return
-    // } catch (downloadError) {
-    //   console.warn(`⚠️ 标准路径所有下载方法都失败，但图标可用，直接使用URL: ${downloadError.message}`)
-    //   // 如果所有下载方法都失败但测试通过，直接使用URL
-    //   formData.value.icon = fallbackUrl
-    //   iconError.value = false
-    //   console.log(`✅ 直接使用标准favicon.ico URL`)
-    //   return
-    // }
-  } catch (error) {
-    console.log(`❌ 标准路径也失败:`, error.message)
-    console.error('❌ 无法获取网站图标')
-    alert('❌ 无法获取网站图标，请手动输入图标URL。\n\n💡 建议使用网站的 favicon.ico 或其他图标链接。')
-  }
-}
-
-// 自动检测图标
-const autoDetectIcon = async () => {
-  if (!formData.value.url) {
-    alert('请先输入站点地址')
-    return
-  }
-
-  try {
-    const url = new URL(formData.value.url)
-    await tryFallbackServices(url.host)
-  } catch (error) {
-    alert('URL格式不正确')
-    console.error('URL 解析错误:', error)
-  }
-}
 
 // 保存站点
 const saveSite = () => {
@@ -676,8 +351,7 @@ const saveSite = () => {
       id: editingSite.value.id,
       name: formData.value.name,
       url: formData.value.url,
-      description: formData.value.description,
-      icon: formData.value.icon
+      description: formData.value.description
     }
 
     // 检查是否更改了分类
@@ -700,8 +374,7 @@ const saveSite = () => {
       id: `site-${Date.now()}`,
       name: formData.value.name,
       url: formData.value.url,
-      description: formData.value.description,
-      icon: formData.value.icon
+      description: formData.value.description
     }
     category.sites.push(newSite)
   }
@@ -719,10 +392,8 @@ const openAddModal = () => {
     name: '',
     url: '',
     description: '',
-    icon: 'https://free.picui.cn/free/2025/08/14/689db70f59a3c.png',
     categoryId: defaultCategoryId
   }
-  iconError.value = false
 }
 
 // 关闭弹窗
@@ -733,37 +404,13 @@ const closeModal = () => {
     name: '',
     url: '',
     description: '',
-    icon: '',
     categoryId: ''
   }
-  iconError.value = false
-}
-
-// 处理图片错误
-const handleImageError = (event) => {
-  // 设置默认的 favicon.ico 作为 fallback 图片
-  event.target.src = '/favicon.ico'
-  event.target.onerror = null // 防止无限循环
 }
 
 // 处理保存操作
-const handleSave = async () => {
-  try {
-    // 先上传待处理的图标文件（只有真正下载缓存的图标）
-    if (pendingIcons.value.size > 0) {
-      console.log(`📤 开始上传 ${pendingIcons.value.size} 个缓存的图标...`)
-      await uploadPendingIconsToGitHub()
-      console.log(`✅ 所有图标上传完成`)
-    } else {
-      console.log(`ℹ️ 没有需要上传的图标（可能都使用了外部URL）`)
-    }
-
-    // 然后保存站点数据
-    emit('save')
-  } catch (error) {
-    console.error('保存失败:', error)
-    alert(`保存失败: ${error.message}`)
-  }
+const handleSave = () => {
+  emit('save')
 }
 
 // 监听分类变化
@@ -1003,24 +650,6 @@ watch(selectedCategoryId, () => {
   flex: 1;
 }
 
-.site-icon {
-  width: 48px;
-  height: 48px;
-  background: white;
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid #e9ecef;
-  flex-shrink: 0;
-}
-
-.site-icon img {
-  width: 32px;
-  height: 32px;
-  object-fit: contain;
-}
-
 .site-details {
   flex: 1;
 }
@@ -1197,43 +826,6 @@ watch(selectedCategoryId, () => {
   font-family: inherit;
 }
 
-.icon-input-group {
-  display: flex;
-  gap: 10px;
-}
-
-.auto-icon-btn {
-  padding: 10px 15px;
-  background: #3498db;
-  color: white;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 14px;
-  white-space: nowrap;
-  transition: background-color 0.3s ease;
-}
-
-.auto-icon-btn:hover {
-  background: #2980b9;
-}
-
-.icon-preview {
-  margin-top: 10px;
-  padding: 10px;
-  background: #f8f9fa;
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.icon-preview img {
-  width: 32px;
-  height: 32px;
-  object-fit: contain;
-}
-
 .form-actions {
   display: flex;
   justify-content: flex-end;
@@ -1308,10 +900,6 @@ watch(selectedCategoryId, () => {
 
   .form-row {
     grid-template-columns: 1fr;
-  }
-
-  .icon-input-group {
-    flex-direction: column;
   }
 
   .modal-header h3 {

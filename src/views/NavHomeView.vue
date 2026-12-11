@@ -95,9 +95,6 @@
                 rel="noopener noreferrer"
                 class="site-card"
               >
-                <div class="site-icon">
-                  <img :src="site.icon" :alt="site.name" @error="handleImageError" />
-                </div>
                 <div class="site-info">
                   <h3 class="site-name">{{ site.name }}</h3>
                   <p class="site-description">{{ site.description }}</p>
@@ -245,15 +242,6 @@ const handleUnlock = async () => {
   } finally {
     unlocking.value = false
   }
-}
-
-
-
-// 处理图片加载错误
-const handleImageError = (event) => {
-  // 设置默认的 favicon.ico 作为 fallback 图片
-  event.target.src = '/favicon.ico'
-  event.target.onerror = null // 防止无限循环
 }
 
 
@@ -596,26 +584,6 @@ onMounted(async () => {
   opacity: 1;
 }
 
-.site-icon {
-  width: 48px;
-  height: 48px;
-  margin-right: 16px;
-  border-radius: 8px;
-  overflow: hidden;
-  background: #f8f9fa;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  position: relative;
-  z-index: 1;
-}
-
-.site-icon img {
-  width: 32px;
-  height: 32px;
-  object-fit: contain;
-}
-
 .site-info {
   flex: 1;
   position: relative;
@@ -839,11 +807,6 @@ onMounted(async () => {
     padding: 12px;
     flex-direction: column;
     text-align: center;
-  }
-
-  .site-card .site-icon {
-    margin-right: 0;
-    margin-bottom: 8px;
   }
 
   .site-card .site-name {
@@ -1105,10 +1068,6 @@ onMounted(async () => {
 
 .dark .site-description {
   color: #9ca3af;
-}
-
-.dark .site-icon {
-  background: #4b5563;
 }
 
 .dark .category-title {
